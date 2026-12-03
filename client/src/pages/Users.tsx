@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { UserPlus, Search, Edit, Trash2, User, Key } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import PasswordInput from '../components/PasswordInput'
 
 const Users = () => {
   const { user } = useAuth()
@@ -329,10 +330,10 @@ const Users = () => {
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     New Password *
                   </label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     name="password"
                     className="input"
+                    iconClassName="text-gray-400 hover:text-gray-600"
                     required
                     minLength={6}
                     placeholder="Enter new password"
@@ -343,10 +344,10 @@ const Users = () => {
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Confirm Password *
                   </label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     name="confirmPassword"
                     className="input"
+                    iconClassName="text-gray-400 hover:text-gray-600"
                     required
                     minLength={6}
                     placeholder="Confirm new password"
@@ -472,11 +473,11 @@ const Users = () => {
                       <label className="block text-sm font-medium text-gray-700 mb-2">
                         Password *
                       </label>
-                      <input
-                        type="password"
+                      <PasswordInput
                         value={formData.password}
                         onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                         className="input"
+                        iconClassName="text-gray-400 hover:text-gray-600"
                         required
                         minLength={6}
                       />

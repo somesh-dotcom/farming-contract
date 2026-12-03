@@ -32,6 +32,23 @@ public class JwtTokenProvider {
         return createToken(claims, userDetails.getUsername());
     }
 
+    public String generateScopedToken(String subject, Map<String, Object> claims, long ttlMs) {
+        Date now = new Date();
+        Date expirationDate = new Date(now.getTime() + ttlMs);
+
+        return Jwts.builder()
+                .claims(claims)
+                .subject(subject)
+                .issuedAt(now)
+                .expiration(expirationDate)
+                .signWith(getSigningKey())
+                .compact();
+    }
+
+    public Claims parseClaims(String token) {
+        return extractAllClaims(token);
+    }
+
     private String createToken(Map<String, Object> claims, String subject) {
         Date now = new Date();
         Date expirationDate = new Date(now.getTime() + jwtExpirationMs);

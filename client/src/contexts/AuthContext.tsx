@@ -6,11 +6,34 @@ import { queryClient } from '../lib/queryClient'
 // Configure axios base URL
 axios.defaults.baseURL = import.meta.env.VITE_API_URL || 'http://localhost:5004'
 
+interface OtpChallengeResponse {
+  message: string
+  challengeToken: string
+  expiresInSeconds: number
+  devOtp?: string
+}
+
 interface AuthContextType {
   user: User | null
   token: string | null
   login: (email: string, password: string) => Promise<void>
   register: (data: RegisterData) => Promise<void>
+  sendSignupOtp: (email: string, name?: string) => Promise<OtpChallengeResponse>
+  requestPasswordReset: (email: string) => Promise<OtpChallengeResponse>
+  verifyResetOtp: (
+    email: string,
+    otp: string,
+    challengeToken?: string
+  ) => Promise<{ message: string; resetToken: string }>
+  resetPassword: (
+    email: string,
+    resetToken: string,
+    newPassword: string
+  ) => Promise<{ message: string }>
+  changePassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ message: string }>
   logout: () => void
   impersonateUser: (user: User) => Promise<void>
   stopImpersonation: () => void
@@ -22,6 +45,8 @@ interface RegisterData {
   password: string
   name: string
   role: string
+  otp: string
+  challengeToken?: string
   phone?: string
   address?: string
   city?: string
@@ -104,6 +129,83 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }
 
+  const sendSignupOtp = async (email: string, name?: string) => {
+    try {
+      const response = await axios.post('/api/auth/send-signup-otp', { email, name })
+      return response.data
+    } catch (error: any) {
+      throw new Error(
+        error.response?.data?.message || 'Failed to send verification code'
+      )
+    }
+  }
+
+  const requestPasswordReset = async (email: string) => {
+    try {
+      const response = await axios.post('/api/auth/forgot-password', { email })
+      return response.data
+    } catch (error: any) {
+      throw new Error(
+        error.response?.data?.message || 'Failed to send password reset code'
+      )
+    }
+  }
+
+  const verifyResetOtp = async (
+    email: string,
+    otp: string,
+    challengeToken?: string
+  ) => {
+    try {
+      const response = await axios.post('/api/auth/verify-reset-otp', {
+        email,
+        otp,
+        challengeToken,
+      })
+      return response.data
+    } catch (error: any) {
+      throw new Error(
+        error.response?.data?.message || 'Invalid verification code'
+      )
+    }
+  }
+
+  const resetPassword = async (
+    email: string,
+    resetToken: string,
+    newPassword: string
+  ) => {
+    try {
+      const response = await axios.post('/api/auth/reset-password', {
+        email,
+        resetToken,
+        newPassword,
+      })
+      return response.data
+    } catch (error: any) {
+      throw new Error(
+        error.response?.data?.message || 'Failed to reset password'
+      )
+    }
+  }
+
+  const changePassword = async (
+    currentPassword: string,
+    newPassword: string
+  ) => {
+    try {
+      const response = await axios.put('/api/auth/change-password', {
+        currentPassword,
+        newPassword,
+      })
+      return response.data
+    } catch (error: any) {
+      throw new Error(
+        error.response?.data?.message || 'Failed to update password'
+      )
+    }
+  }
+
   const logout = () => {
     setToken(null)
     setUser(null)
@@ -173,7 +275,23 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, login, register, logout, impersonateUser, stopImpersonation, loading }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        login,
+        register,
+        sendSignupOtp,
+        requestPasswordReset,
+        verifyResetOtp,
+        resetPassword,
+        changePassword,
+        logout,
+        impersonateUser,
+        stopImpersonation,
+        loading,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )

@@ -20,6 +20,10 @@ public class RegisterRequest {
     
     private String phone;
     private String location;
+    private String city;
+    private String address;
+    private String otp;
+    private String challengeToken;
     
     // Default constructor
     public RegisterRequest() {}
@@ -47,4 +51,12 @@ public class RegisterRequest {
     public void setPhone(String phone) { this.phone = phone; }
     public String getLocation() { return location; }
     public void setLocation(String location) { this.location = location; }
+    public String getCity() { return city; }
+    public void setCity(String city) { this.city = city; }
+    public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
+    public String getOtp() { return otp; }
+    public void setOtp(String otp) { this.otp = otp; }
+    public String getChallengeToken() { return challengeToken; }
+    public void setChallengeToken(String challengeToken) { this.challengeToken = challengeToken; }
 }

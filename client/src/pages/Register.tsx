@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../contexts/AuthContext'
-import { ArrowRight, Sprout } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Mail, RotateCw, Sprout } from 'lucide-react'
+import PasswordInput from '../components/PasswordInput'
+import LanguageSelector from '../components/LanguageSelector'
 
 const Register = () => {
   const [formData, setFormData] = useState({
@@ -17,19 +19,34 @@ const Register = () => {
     state: '',
     pincode: '',
   })
+  const [step, setStep] = useState<'details' | 'otp'>('details')
+  const [otp, setOtp] = useState('')
+  const [challengeToken, setChallengeToken] = useState('')
+  const [devOtp, setDevOtp] = useState<string | null>(null)
+  const [info, setInfo] = useState('')
+  const [resendCooldown, setResendCooldown] = useState(0)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const { register } = useAuth()
+  const { register, sendSignupOtp } = useAuth()
   const navigate = useNavigate()
   const { t } = useTranslation()
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [resendCooldown])
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value })
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleRequestOtp = async (e?: React.FormEvent) => {
+    e?.preventDefault()
     setError('')
+    setInfo('')
 
     if (formData.password !== formData.confirmPassword) {
       setError(t('auth.passwordMatch'))
@@ -44,8 +61,32 @@ const Register = () => {
     setLoading(true)
 
     try {
+      const res = await sendSignupOtp(formData.email.trim(), formData.name.trim())
+      setChallengeToken(res.challengeToken)
+      setDevOtp(res.devOtp || null)
+      setInfo(res.message)
+      setStep('otp')
+      setResendCooldown(30)
+    } catch (err: any) {
+      setError(err.message || 'Failed to send verification code')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleVerifyAndRegister = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+
+    try {
       const { confirmPassword, ...registerData } = formData
-      await register(registerData)
+      await register({
+        ...registerData,
+        email: formData.email.trim(),
+        otp: otp.trim(),
+        challengeToken,
+      })
       navigate('/dashboard')
     } catch (err: any) {
       setError(err.message || 'Registration failed')
@@ -69,7 +110,10 @@ const Register = () => {
       <div className="relative z-10 w-full max-w-[900px] rounded-[2rem] overflow-hidden shadow-2xl backdrop-blur-xl bg-white/10 border border-white/20">
         {/* Register Form (Centered) */}
         <div className="w-full p-8 md:p-12 flex flex-col justify-center bg-white/5 relative max-h-[90vh] overflow-y-auto scrollbar-hide">
-          
+          <div className="flex justify-end mb-4">
+            <LanguageSelector variant="dark" />
+          </div>
+
           {/* Mobile Logo */}
           <div className="lg:hidden flex items-center gap-3 mb-8">
             <div className="bg-emerald-500 p-2.5 rounded-xl shadow-lg shadow-emerald-500/30">
@@ -85,12 +129,28 @@ const Register = () => {
 
           {error && (
             <div className="mb-6 p-4 bg-rose-500/20 backdrop-blur-md border border-rose-500/30 text-white rounded-2xl text-sm font-medium flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-rose-500"></div>
-              {error}
+              <div className="w-2 h-2 rounded-full bg-rose-500 shrink-0"></div>
+              <span>{error}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          {info && step === 'otp' && (
+            <div className="mb-5 p-4 bg-emerald-500/20 backdrop-blur-md border border-emerald-400/30 text-white rounded-2xl text-sm font-medium flex items-center gap-3">
+              <Mail className="w-4 h-4 text-emerald-300 shrink-0" />
+              <span>{info}</span>
+            </div>
+          )}
+
+          {devOtp && step === 'otp' && (
+            <div className="mb-5 p-3.5 bg-amber-500/20 border border-amber-400/40 text-amber-100 rounded-2xl text-xs font-medium">
+              <strong>Dev Mode OTP:</strong>{' '}
+              <span className="font-mono text-sm tracking-widest">{devOtp}</span>{' '}
+              (SMTP/Resend not configured)
+            </div>
+          )}
+
+          {step === 'details' ? (
+          <form onSubmit={handleRequestOtp} className="space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label className="block text-xs font-bold text-white/90 uppercase tracking-wider mb-2 drop-shadow">
@@ -156,11 +216,11 @@ const Register = () => {
                 <label className="block text-xs font-bold text-white/90 uppercase tracking-wider mb-2 drop-shadow">
                   {t('auth.password')} *
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   name="password"
                   value={formData.password}
                   onChange={handleChange}
+                  autoComplete="new-password"
                   className="w-full px-4 py-3.5 bg-white/10 border border-white/20 text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all font-medium placeholder-white/40"
                   required
                   placeholder={t('auth.enterPassword')}
@@ -171,11 +231,11 @@ const Register = () => {
                 <label className="block text-xs font-bold text-white/90 uppercase tracking-wider mb-2 drop-shadow">
                   {t('auth.confirmPassword')} *
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   name="confirmPassword"
                   value={formData.confirmPassword}
                   onChange={handleChange}
+                  autoComplete="new-password"
                   className="w-full px-4 py-3.5 bg-white/10 border border-white/20 text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all font-medium placeholder-white/40"
                   required
                   placeholder={t('auth.enterConfirmPassword')}
@@ -226,10 +286,78 @@ const Register = () => {
               disabled={loading}
               className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-4 px-6 rounded-xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed shadow-xl shadow-emerald-900/20 hover:shadow-emerald-500/40 flex items-center justify-center gap-2 group mt-6"
             >
-              <span>{loading ? t('auth.creatingAccount') : t('auth.signUp')}</span>
+              <span>{loading ? t('common.processing') : t('auth.sendOtp')}</span>
               {!loading && <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />}
             </button>
           </form>
+          ) : (
+          <form onSubmit={handleVerifyAndRegister} className="space-y-6 max-w-md mx-auto w-full py-2">
+            <p className="text-sm text-white/80 text-center">
+              {t('auth.otpSentTo')}{' '}
+              <span className="font-bold text-white">{formData.email}</span>
+            </p>
+
+            <div>
+              <label
+                htmlFor="signup-otp"
+                className="block text-xs font-bold text-white/90 uppercase tracking-wider mb-2 drop-shadow"
+              >
+                {t('auth.verificationCode')} *
+              </label>
+              <input
+                id="signup-otp"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="w-full px-5 py-4 bg-white/10 border border-white/20 text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all font-mono text-center text-2xl tracking-[0.5em] placeholder-white/40"
+                required
+                placeholder="000000"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || otp.length !== 6}
+              className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-4 px-6 rounded-xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed shadow-xl shadow-emerald-900/20 hover:shadow-emerald-500/40 flex items-center justify-center gap-2 group"
+            >
+              <span>{loading ? t('auth.creatingAccount') : t('auth.verifyAndCreateAccount')}</span>
+              {!loading && <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />}
+            </button>
+
+            <div className="flex items-center justify-between text-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  setStep('details')
+                  setOtp('')
+                  setError('')
+                  setInfo('')
+                  setDevOtp(null)
+                }}
+                className="text-white/75 hover:text-white flex items-center gap-1 transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{t('auth.editDetails')}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={resendCooldown > 0 || loading}
+                onClick={() => handleRequestOtp()}
+                className="text-emerald-400 hover:text-emerald-300 disabled:text-white/40 flex items-center gap-1.5 font-semibold transition-colors"
+              >
+                <RotateCw className="w-4 h-4" />
+                <span>
+                  {resendCooldown > 0
+                    ? `${t('auth.resendOtp')} (${resendCooldown}s)`
+                    : t('auth.resendOtp')}
+                </span>
+              </button>
+            </div>
+          </form>
+          )}
 
           <div className="mt-8 text-center border-t border-white/10 pt-8">
             <p className="text-white/80 font-medium">
