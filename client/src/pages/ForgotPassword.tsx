@@ -40,7 +40,12 @@ const ForgotPassword = () => {
 
     try {
       const res = await requestPasswordReset(email.trim())
-      setChallengeToken(res.challengeToken)
+      if (res.mode === 'admin_request') {
+        setInfo(res.message)
+        setStep('done')
+        return
+      }
+      setChallengeToken(res.challengeToken || '')
       setDevOtp(res.devOtp || null)
       setInfo(res.message)
       setStep('otp')

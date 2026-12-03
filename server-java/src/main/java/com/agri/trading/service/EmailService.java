@@ -52,6 +52,16 @@ public class EmailService {
         this.objectMapper = objectMapper;
     }
 
+    public boolean isEmailConfigured() {
+        return (resendApiKey != null && !resendApiKey.isBlank())
+                || (mailSender != null && smtpUsername != null && !smtpUsername.isBlank()
+                && smtpPassword != null && !smtpPassword.isBlank());
+    }
+
+    public boolean isProductionEnv() {
+        return "production".equalsIgnoreCase(appEnv) || "prod".equalsIgnoreCase(appEnv);
+    }
+
     public boolean sendOtpEmail(String to, String otp, OtpPurpose purpose, String userName) {
         boolean isSignup = purpose == OtpPurpose.SIGNUP;
         String subject = isSignup
@@ -90,11 +100,9 @@ public class EmailService {
             return true;
         }
 
-        if ("production".equalsIgnoreCase(appEnv) || "prod".equalsIgnoreCase(appEnv)) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "Email service is not configured. Set RESEND_API_KEY or SMTP credentials."
-            );
+        if (isProductionEnv()) {
+            System.err.printf("[EMAIL NOT CONFIGURED] Skipping email delivery in production for %s (%s).%n", to, purpose);
+            return false;
         }
 
         System.out.printf("%n[DEV EMAIL OTP] To: %s | Purpose: %s | Code: %s%n%n", to, purpose, otp);

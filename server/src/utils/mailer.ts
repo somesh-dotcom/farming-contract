@@ -155,9 +155,10 @@ export const sendOtpEmail = async ({
   }
 
   if (process.env.NODE_ENV === 'production') {
-    throw new Error(
-      'Email service is not configured. Set RESEND_API_KEY or SMTP_USER/SMTP_PASS.'
+    console.warn(
+      `[EMAIL NOT CONFIGURED] Skipping email delivery in production for ${to} (${purpose}). Set RESEND_API_KEY or SMTP_USER/SMTP_PASS to enable live OTP emails.`
     );
+    return { delivered: false, provider: 'console' };
   }
 
   console.log(`\n[DEV EMAIL OTP] To: ${to} | Purpose: ${purpose} | Code: ${otp}\n`);

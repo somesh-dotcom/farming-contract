@@ -62,7 +62,17 @@ const Register = () => {
 
     try {
       const res = await sendSignupOtp(formData.email.trim(), formData.name.trim())
-      setChallengeToken(res.challengeToken)
+      if (res.otpRequired === false) {
+        const { confirmPassword, ...registerData } = formData
+        await register({
+          ...registerData,
+          email: formData.email.trim(),
+          otp: '',
+        })
+        navigate('/dashboard')
+        return
+      }
+      setChallengeToken(res.challengeToken || '')
       setDevOtp(res.devOtp || null)
       setInfo(res.message)
       setStep('otp')

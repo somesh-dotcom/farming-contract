@@ -1,10 +1,11 @@
 import express from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { UserRole } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { generateToken } from '../utils/jwt';
 import { authenticate, AuthRequest } from '../middleware/auth';
-import { sendOtpEmail } from '../utils/mailer';
+import { isEmailConfigured, sendOtpEmail } from '../utils/mailer';
 import {
   generatePasswordResetToken,
   isValidEmail,
@@ -42,6 +43,13 @@ router.post('/send-signup-otp', async (req, res) => {
       return res.status(400).json({ message: 'User already exists with this email' });
     }
 
+    if (!isEmailConfigured() && process.env.NODE_ENV === 'production') {
+      return res.json({
+        otpRequired: false,
+        message: 'Completing registration without email OTP (email service not configured)',
+      });
+    }
+
     const { otp, challengeToken, expiresInSeconds } = await issueOtp(
       normalizedEmail,
       'SIGNUP'
@@ -55,6 +63,7 @@ router.post('/send-signup-otp', async (req, res) => {
     });
 
     res.json({
+      otpRequired: true,
       message: delivery.delivered
         ? 'Verification code sent to your email'
         : 'Verification code generated (dev console mode - configure SMTP/Resend for live email)',
@@ -109,7 +118,9 @@ router.post('/register', async (req, res) => {
         .json({ message: 'Role must be either FARMER or BUYER' });
     }
 
-    if (!otp) {
+    const requireOtp = isEmailConfigured() || process.env.NODE_ENV !== 'production';
+
+    if (requireOtp && !otp) {
       return res
         .status(400)
         .json({ message: 'Email verification code (OTP) is required' });
@@ -122,17 +133,19 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ message: 'User already exists' });
     }
 
-    const otpCheck = await verifyOtp({
-      email: normalizedEmail,
-      purpose: 'SIGNUP',
-      otp: String(otp),
-      challengeToken,
-    });
+    if (requireOtp) {
+      const otpCheck = await verifyOtp({
+        email: normalizedEmail,
+        purpose: 'SIGNUP',
+        otp: String(otp),
+        challengeToken,
+      });
 
-    if (!otpCheck.valid) {
-      return res
-        .status(400)
-        .json({ message: otpCheck.message || 'Invalid verification code' });
+      if (!otpCheck.valid) {
+        return res
+          .status(400)
+          .json({ message: otpCheck.message || 'Invalid verification code' });
+      }
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -237,6 +250,45 @@ router.post('/forgot-password', async (req, res) => {
         .json({ message: 'No account found with this email address' });
     }
 
+    if (!isEmailConfigured() && process.env.NODE_ENV === 'production') {
+      try {
+        const admins = await prisma.user.findMany({
+          where: { role: UserRole.ADMIN },
+          select: { id: true },
+        });
+        if (admins.length > 0) {
+          const now = new Date();
+          await Promise.all(
+            admins.map((admin) =>
+              prisma.notifications.create({
+                data: {
+                  id: crypto.randomUUID(),
+                  type: 'SYSTEM_ALERT',
+                  title: 'Password Reset Request',
+                  message: `${user.name} (${user.email}) requested a password reset while email delivery is unconfigured.`,
+                  recipientId: admin.id,
+                  senderId: user.id,
+                  metadata: JSON.stringify({
+                    userId: user.id,
+                    email: user.email,
+                  }),
+                  updatedAt: now,
+                },
+              })
+            )
+          );
+        }
+      } catch (notifyErr) {
+        console.warn('Could not notify admin of password reset request:', notifyErr);
+      }
+
+      return res.json({
+        mode: 'admin_request',
+        message:
+          'Email service is not configured yet. Your password reset request has been sent to the administrator.',
+      });
+    }
+
     const { otp, challengeToken, expiresInSeconds } = await issueOtp(
       user.email,
       'PASSWORD_RESET'
@@ -250,6 +302,7 @@ router.post('/forgot-password', async (req, res) => {
     });
 
     res.json({
+      mode: 'otp',
       message: delivery.delivered
         ? 'Password reset code sent to your email'
         : 'Password reset code generated (dev console mode - configure SMTP/Resend for live email)',

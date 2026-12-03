@@ -8,8 +8,10 @@ axios.defaults.baseURL = import.meta.env.VITE_API_URL || 'http://localhost:5004'
 
 interface OtpChallengeResponse {
   message: string
-  challengeToken: string
-  expiresInSeconds: number
+  otpRequired?: boolean
+  mode?: 'otp' | 'admin_request'
+  challengeToken?: string
+  expiresInSeconds?: number
   devOtp?: string
 }
 

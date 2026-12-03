@@ -55,10 +55,18 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User already exists with this email");
         }
 
+        if (!emailService.isEmailConfigured() && emailService.isProductionEnv()) {
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("otpRequired", false);
+            response.put("message", "Completing registration without email OTP (email service not configured)");
+            return response;
+        }
+
         OtpService.IssuedOtp issued = otpService.issueOtp(normalizedEmail, OtpPurpose.SIGNUP);
         boolean delivered = emailService.sendOtpEmail(normalizedEmail, issued.otp(), OtpPurpose.SIGNUP, name);
 
         Map<String, Object> response = new LinkedHashMap<>();
+        response.put("otpRequired", true);
         response.put("message", delivered
                 ? "Verification code sent to your email"
                 : "Verification code generated (dev console mode - configure SMTP/Resend for live email)");
@@ -94,7 +102,8 @@ public class AuthService {
         if (request.getRole() != UserRole.FARMER && request.getRole() != UserRole.BUYER) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Role must be either FARMER or BUYER");
         }
-        if (request.getOtp() == null || request.getOtp().isBlank()) {
+        boolean requireOtp = emailService.isEmailConfigured() || !emailService.isProductionEnv();
+        if (requireOtp && (request.getOtp() == null || request.getOtp().isBlank())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email verification code (OTP) is required");
         }
 
@@ -103,7 +112,9 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User already exists");
         }
 
-        otpService.verifyOtpOrThrow(normalizedEmail, OtpPurpose.SIGNUP, request.getOtp());
+        if (requireOtp) {
+            otpService.verifyOtpOrThrow(normalizedEmail, OtpPurpose.SIGNUP, request.getOtp());
+        }
 
         User user = new User();
         user.setId("user_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
@@ -138,10 +149,18 @@ public class AuthService {
                         "No account found with this email address"
                 ));
 
+        if (!emailService.isEmailConfigured() && emailService.isProductionEnv()) {
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("mode", "admin_request");
+            response.put("message", "Email service is not configured yet. Please contact the administrator to reset your password.");
+            return response;
+        }
+
         OtpService.IssuedOtp issued = otpService.issueOtp(user.getEmail(), OtpPurpose.PASSWORD_RESET);
         boolean delivered = emailService.sendOtpEmail(user.getEmail(), issued.otp(), OtpPurpose.PASSWORD_RESET, user.getName());
 
         Map<String, Object> response = new LinkedHashMap<>();
+        response.put("mode", "otp");
         response.put("message", delivered
                 ? "Password reset code sent to your email"
                 : "Password reset code generated (dev console mode - configure SMTP/Resend for live email)");
