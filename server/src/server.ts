@@ -8,6 +8,7 @@ let startBangaloreAreaDateUpdates: (() => void) | null = null;
 let startISTDailyAutomation: (() => void) | null = null;
 
 if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
+  dotenv.config({ path: '.env.local' });
   dotenv.config();
   // Dynamically import background tasks only in local development
   import('./realtimePrices').then((mod) => {
