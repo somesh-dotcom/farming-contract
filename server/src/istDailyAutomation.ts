@@ -1,186 +1,164 @@
 import { prisma } from './lib/prisma';
 
 /**
- * IST Timezone Constants
- * IST = UTC + 5:30
+ * IST Timezone Constants (IST = UTC + 5:30)
  */
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000; // 5 hours 30 minutes in milliseconds
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface IstSyncResult {
+  updated: number;
+  skipped: number;
+  total: number;
+  istDate: string;
+  targetDate: string;
+}
 
 /**
- * Get current date/time in IST
+ * Get current date/time shifted into IST (read via UTC getters)
  */
 export const getCurrentISTTime = (): Date => {
-  const now = new Date();
-  return new Date(now.getTime() + IST_OFFSET_MS);
+  return new Date(Date.now() + IST_OFFSET_MS);
 };
 
 /**
- * Get start of current IST day (midnight IST)
- * Returns the UTC timestamp that represents midnight IST
+ * Get start of current IST day (00:00:00.000 IST) as a UTC Date
  */
 export const getStartOfISTDay = (): Date => {
   const istNow = getCurrentISTTime();
-  // Set to start of day in IST
-  const istStartOfDay = new Date(istNow);
-  istStartOfDay.setUTCHours(0, 0, 0, 0);
-  
-  // Convert back to UTC for storage
-  return new Date(istStartOfDay.getTime() - IST_OFFSET_MS);
+  const istStart = new Date(istNow);
+  istStart.setUTCHours(0, 0, 0, 0);
+  return new Date(istStart.getTime() - IST_OFFSET_MS);
 };
 
 /**
- * Get end of current IST day (23:59:59.999 IST)
- * Returns the UTC timestamp that represents end of IST day
+ * Get noon of current IST day (12:00:00.000 IST = 06:30:00.000 UTC of the IST calendar day).
+ * Using noon IST guarantees the same calendar date in both IST and UTC displays.
+ */
+export const getNoonOfISTDay = (): Date => {
+  return new Date(getStartOfISTDay().getTime() + 12 * 60 * 60 * 1000);
+};
+
+/**
+ * Get end of current IST day (23:59:59.999 IST) as a UTC Date
  */
 export const getEndOfISTDay = (): Date => {
-  const istNow = getCurrentISTTime();
-  // Set to end of day in IST
-  const istEndOfDay = new Date(istNow);
-  istEndOfDay.setUTCHours(23, 59, 59, 999);
-  
-  // Convert back to UTC for storage
-  return new Date(istEndOfDay.getTime() - IST_OFFSET_MS);
+  return new Date(getStartOfISTDay().getTime() + DAY_MS - 1);
 };
 
 /**
  * Calculate milliseconds until next midnight IST
  */
 export const getMsUntilMidnightIST = (): number => {
-  const now = new Date();
-  const istNow = getCurrentISTTime();
-  
-  // Calculate next midnight IST
-  const nextMidnightIST = new Date(istNow);
-  nextMidnightIST.setUTCDate(nextMidnightIST.getUTCDate() + 1);
-  nextMidnightIST.setUTCHours(0, 0, 0, 0);
-  
-  // Convert to UTC
-  const nextMidnightUTC = new Date(nextMidnightIST.getTime() - IST_OFFSET_MS);
-  
-  return nextMidnightUTC.getTime() - now.getTime();
+  const nextMidnightUTC = getStartOfISTDay().getTime() + DAY_MS;
+  return Math.max(1000, nextMidnightUTC - Date.now());
 };
 
 /**
- * Update all market prices to current IST date
- * Creates new entries with today's IST date, keeping the same prices
+ * Update the date of all currently present market prices (latest record per product-location)
+ * to today's IST date without duplicating rows.
  */
-export const updateAllPricesToISTDate = async (): Promise<number> => {
-  try {
-    console.log('🔄 [IST Automation] Updating all market prices to current IST date...');
-    
-    const targetDate = getStartOfISTDay();
-    const istNow = getCurrentISTTime();
-    
-    console.log(`📅 Current IST time: ${istNow.toISOString()}`);
-    console.log(`📅 Target UTC date (midnight IST): ${targetDate.toISOString()}`);
-    
-    // Get all unique product-location combinations
-    const marketPrices = await prisma.marketPrice.findMany({
-      select: {
-        productId: true,
-        location: true,
-        price: true,
-        unit: true,
-      },
-      orderBy: {
-        date: 'desc'
-      }
-    });
-    
-    // Get unique combinations
-    const uniqueCombinations = new Map<string, typeof marketPrices[0]>();
-    for (const price of marketPrices) {
-      const key = `${price.productId}-${price.location}`;
-      if (!uniqueCombinations.has(key)) {
-        uniqueCombinations.set(key, price);
-      }
+export const syncAllMarketPricesToIST = async (force: boolean = false): Promise<IstSyncResult> => {
+  const istNow = getCurrentISTTime();
+  const dayStart = getStartOfISTDay();
+  const dayEnd = getEndOfISTDay();
+  const targetDate = getNoonOfISTDay();
+  const istDate = istNow.toISOString().split('T')[0];
+
+  const marketPrices = await prisma.marketPrice.findMany({
+    select: {
+      id: true,
+      productId: true,
+      location: true,
+      date: true,
+    },
+    orderBy: {
+      date: 'desc',
+    },
+  });
+
+  // Pick the latest existing record for each product-location combination currently present
+  const latestByProductLocation = new Map<string, (typeof marketPrices)[number]>();
+  for (const record of marketPrices) {
+    const key = `${record.productId}::${record.location ?? ''}`;
+    if (!latestByProductLocation.has(key)) {
+      latestByProductLocation.set(key, record);
     }
-    
-    let updatedCount = 0;
-    let skippedCount = 0;
-    const dayEnd = getEndOfISTDay();
-    
-    // Process each unique combination
-    for (const [key, latestPrice] of uniqueCombinations) {
-      // Check if entry already exists for today (IST)
-      const existingEntry = await prisma.marketPrice.findFirst({
-        where: {
-          productId: latestPrice.productId,
-          location: latestPrice.location,
-          date: {
-            gte: targetDate,
-            lt: dayEnd
-          }
-        }
-      });
-      
-      // Skip if today's entry already exists
-      if (existingEntry) {
-        skippedCount++;
-        continue;
-      }
-      
-      // Create new entry with today's IST date but SAME price
-      await prisma.marketPrice.create({
-        data: {
-          productId: latestPrice.productId,
-          price: latestPrice.price,
-          unit: latestPrice.unit,
-          location: latestPrice.location,
-          date: targetDate
-        }
-      });
-      
-      updatedCount++;
-      console.log(`✅ ${latestPrice.productId} @ ${latestPrice.location} - Updated to IST date`);
-    }
-    
-    console.log(`✅ [IST Automation] Completed. Updated: ${updatedCount}, Skipped (already exists): ${skippedCount}`);
-    
-    return updatedCount;
-  } catch (error) {
-    console.error('❌ [IST Automation] Error updating prices to IST date:', error);
-    throw error;
   }
+
+  const idsToUpdate: string[] = [];
+  let skipped = 0;
+
+  for (const latest of latestByProductLocation.values()) {
+    const isAlreadyTodayIST = latest.date >= dayStart && latest.date <= dayEnd;
+    if (!force && isAlreadyTodayIST) {
+      skipped++;
+      continue;
+    }
+    idsToUpdate.push(latest.id);
+  }
+
+  if (idsToUpdate.length > 0) {
+    await prisma.marketPrice.updateMany({
+      where: { id: { in: idsToUpdate } },
+      data: { date: targetDate },
+    });
+  }
+
+  const result: IstSyncResult = {
+    updated: idsToUpdate.length,
+    skipped,
+    total: latestByProductLocation.size,
+    istDate,
+    targetDate: targetDate.toISOString(),
+  };
+
+  console.log(
+    `✅ [IST Automation] Synced ${result.updated}/${result.total} market prices to IST date ${result.istDate} (skipped: ${result.skipped})`
+  );
+
+  return result;
 };
 
 /**
- * Initialize IST-based daily automation
- * This function:
- * 1. Updates prices immediately on startup
- * 2. Schedules daily updates at midnight IST
+ * Backwards-compatible wrapper returning updated record count
+ */
+export const updateAllPricesToISTDate = async (force: boolean = false): Promise<number> => {
+  const result = await syncAllMarketPricesToIST(force);
+  return result.updated;
+};
+
+/**
+ * Initialize IST-based daily automation for local long-running server development
  */
 export const startISTDailyAutomation = (): void => {
   console.log('🚀 [IST Automation] Starting IST-based daily market price date updates...');
-  
-  // Update dates immediately on startup
-  updateAllPricesToISTDate().catch(err => {
+
+  updateAllPricesToISTDate(false).catch((err) => {
     console.error('❌ [IST Automation] Initial update failed:', err);
   });
-  
-  // Calculate time until next midnight IST
+
   const msUntilMidnight = getMsUntilMidnightIST();
   const minutesUntilMidnight = Math.round(msUntilMidnight / 1000 / 60);
-  const hoursUntilMidnight = Math.round(msUntilMidnight / 1000 / 60 / 60 * 10) / 10;
-  
-  console.log(`⏰ [IST Automation] Next update scheduled at midnight IST (${hoursUntilMidnight} hours / ${minutesUntilMidnight} minutes from now)`);
-  
-  // Schedule first update at next midnight IST
+  const hoursUntilMidnight = Math.round((msUntilMidnight / 1000 / 60 / 60) * 10) / 10;
+
+  console.log(
+    `⏰ [IST Automation] Next update scheduled at midnight IST (${hoursUntilMidnight} hours / ${minutesUntilMidnight} minutes from now)`
+  );
+
   setTimeout(() => {
     console.log('🔄 [IST Automation] Running scheduled midnight IST date update...');
-    updateAllPricesToISTDate().catch(err => {
+    updateAllPricesToISTDate(false).catch((err) => {
       console.error('❌ [IST Automation] Scheduled update failed:', err);
     });
-    
-    // Then update every 24 hours (86400000 ms)
-    const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
+
     setInterval(() => {
       console.log('🔄 [IST Automation] Running scheduled daily IST date update...');
-      updateAllPricesToISTDate().catch(err => {
+      updateAllPricesToISTDate(false).catch((err) => {
         console.error('❌ [IST Automation] Recurring update failed:', err);
       });
-    }, TWENTY_FOUR_HOURS);
+    }, DAY_MS);
   }, msUntilMidnight);
-  
+
   console.log('✅ [IST Automation] Daily automation scheduler initialized successfully');
 };

@@ -3,7 +3,7 @@ import { prisma } from '../lib/prisma';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { authorize } from '../middleware/auth';
 import { UserRole } from '@prisma/client';
-import { updateBangaloreAreaDates } from '../updateBangaloreAreaDates';
+import { syncAllMarketPricesToIST } from '../istDailyAutomation';
 
 const router = express.Router();
 
@@ -66,17 +66,18 @@ router.get('/', async (req, res) => {
   }
 });
 
-// Trigger daily date update (admin only)
+// Trigger daily IST date update for all currently present market prices (admin only)
 router.post('/update-dates', authenticate, authorize(UserRole.ADMIN), async (req: AuthRequest, res) => {
   try {
-    console.log('🔄 Manual trigger: Updating Bangalore area dates (forced)...');
-    await updateBangaloreAreaDates(true);
+    console.log('🔄 Manual trigger: Syncing all present market prices to current IST date...');
+    const result = await syncAllMarketPricesToIST(true);
     res.json({ 
-      message: 'Daily date update triggered successfully',
-      timestamp: new Date().toISOString()
+      message: 'Daily IST date update completed successfully',
+      timestamp: new Date().toISOString(),
+      ...result
     });
   } catch (error: any) {
-    console.error('Error triggering date update:', error);
+    console.error('Error triggering IST date update:', error);
     res.status(500).json({ message: 'Failed to update dates', error: error.message });
   }
 });

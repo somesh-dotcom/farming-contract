@@ -1,15 +1,25 @@
 {
-  "version": 2,
-  "builds": [
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
     {
-      "src": "api/index.ts",
-      "use": "@vercel/node"
+      "source": "/((?!api/ist-daily-schedule).*)",
+      "destination": "/api/index"
     }
   ],
-  "routes": [
-    {
-      "src": "/(.*)",
-      "dest": "api/index.ts"
+  "functions": {
+    "api/ist-daily-schedule.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
-  ]
+  },
+  "schedules": {
+    "ist-daily-market-prices": {
+      "schedule": "0 0 * * *",
+      "timezone": "Asia/Kolkata",
+      "function": "api/ist-daily-schedule"
+    }
+  }
 }
